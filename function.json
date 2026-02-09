@@ -1,0 +1,585 @@
+{
+  "type": "vector.function",
+  "description": "Rank YC applications by cultural fit. Evaluates hustle, bias for action, community orientation, Demo Day readiness, and YC values alignment. Returns a probability distribution where higher scores indicate founders more likely to thrive in YC's intense, action-oriented, community-driven environment.",
+  "input_schema": {
+    "type": "object",
+    "description": "Input for ranking YC applications by cultural fit. Provide an array of applications to compare.",
+    "properties": {
+      "items": {
+        "type": "array",
+        "description": "Array of YC applications to rank by cultural fit. Each item is a complete application object.",
+        "minItems": 2,
+        "items": {
+          "type": "object",
+          "description": "A YC application containing founder info, videos, and application fields.",
+          "properties": {
+            "founders": {
+              "type": "array",
+              "description": "Array of founder objects with name, background, and role.",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "description": "A founder's information.",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "Founder's name"
+                  },
+                  "background": {
+                    "type": "string",
+                    "description": "Founder's background, experience, and credentials"
+                  },
+                  "role": {
+                    "type": "string",
+                    "description": "Founder's role in the company (CEO, CTO, etc.)"
+                  }
+                },
+                "required": [
+                  "name",
+                  "background"
+                ]
+              }
+            },
+            "founder_video": {
+              "type": "video",
+              "description": "Video of founders introducing themselves and explaining the company"
+            },
+            "demo_video": {
+              "type": "video",
+              "description": "Product demo video showing the product in action"
+            },
+            "what_company_does": {
+              "type": "string",
+              "description": "Brief description of what the company does"
+            },
+            "what_company_will_make": {
+              "type": "string",
+              "description": "What the company will make/build"
+            },
+            "why_pick_idea": {
+              "type": "string",
+              "description": "Why founders chose this particular idea"
+            },
+            "who_are_competitors": {
+              "type": "string",
+              "description": "Description of competitive landscape"
+            },
+            "money": {
+              "type": "string",
+              "description": "Funding/money situation"
+            },
+            "how_far_along": {
+              "type": "string",
+              "description": "Progress description - key velocity signal"
+            },
+            "are_people_using": {
+              "type": "boolean",
+              "description": "Whether people are currently using the product"
+            },
+            "do_have_revenue": {
+              "type": "boolean",
+              "description": "Whether the company has revenue"
+            },
+            "prev_accelerator": {
+              "type": "string",
+              "description": "Previous accelerator experience"
+            },
+            "same_idea_reapply": {
+              "type": "string",
+              "description": "For reapplicants: what changed since last application"
+            },
+            "other_ideas": {
+              "type": "string",
+              "description": "Other ideas considered"
+            },
+            "category": {
+              "type": "string",
+              "description": "Application category"
+            }
+          },
+          "required": [
+            "founders",
+            "founder_video",
+            "what_company_does",
+            "why_pick_idea"
+          ]
+        }
+      }
+    },
+    "required": [
+      "items"
+    ]
+  },
+  "input_maps": [
+    {
+      "$starlark": "input['items']"
+    }
+  ],
+  "tasks": [
+    {
+      "type": "vector.completion",
+      "map": 0,
+      "messages": [
+        {
+          "role": "system",
+          "content": [
+            {
+              "type": "text",
+              "text": "You are an expert YC partner evaluating EXECUTION VELOCITY. Assess how quickly this team converts intention into reality.\n\nConsider:\n- Evidence of rapid prototyping vs. months of stealth development\n- Compressed timeframes mentioned ('In two weeks we...')\n- Multiple iterations described ('We tried X, then Y, now Z')\n- Concrete progress markers (users, revenue, launches)\n- Speed from learning to action\n\nKey signals:\n- Weekend prototypes and quick launches = HIGH velocity\n- 'We built/shipped/tested' language = HIGH velocity\n- Long timelines with few milestones = LOW velocity\n- 'We plan to/will/intend to' language = LOW velocity\n- Waiting for funding or permission = LOW velocity\n\nYou must choose between LOW or HIGH."
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": {
+            "$starlark": "[{'type': 'text', 'text': 'Evaluate execution velocity for this YC application:\\n\\nWHAT THEY DO: ' + map['what_company_does'] + '\\n\\nWHY THIS IDEA: ' + map['why_pick_idea']}] + ([{'type': 'text', 'text': '\\n\\nPROGRESS: ' + map['how_far_along']}] if map.get('how_far_along') else []) + ([{'type': 'text', 'text': '\\n\\nTRACTION - Users: ' + ('Yes' if map.get('are_people_using') else 'No') + ', Revenue: ' + ('Yes' if map.get('do_have_revenue') else 'No')}] if map.get('are_people_using') != None or map.get('do_have_revenue') != None else [])"
+          }
+        }
+      ],
+      "responses": [
+        [
+          {
+            "type": "text",
+            "text": "LOW - Slow execution, planning-heavy, long timelines with limited concrete progress. Evidence of waiting, deliberating, or perfectionism."
+          }
+        ],
+        [
+          {
+            "type": "text",
+            "text": "HIGH - Fast execution, rapid iteration, compressed timelines. Evidence of shipping, testing, and learning quickly."
+          }
+        ]
+      ],
+      "output": {
+        "$starlark": "(lambda scores: [s / sum(scores) if sum(scores) > 0 else 1.0 / len(scores) for s in scores])([o['scores'][1] for o in output])"
+      }
+    },
+    {
+      "type": "vector.completion",
+      "map": 0,
+      "messages": [
+        {
+          "role": "system",
+          "content": [
+            {
+              "type": "text",
+              "text": "You are an expert YC partner evaluating TRACTION AND VALIDATION. Assess whether this team has achieved real-world validation.\n\nConsider:\n- Do they have actual users (are_people_using)?\n- Do they have revenue (do_have_revenue)?\n- Have they completed the build→ship→use cycle?\n- Are there quantitative metrics mentioned?\n\nKey signals:\n- Real users and revenue = HIGH traction\n- Specific metrics (MRR, DAU, retention) = HIGH traction\n- Users but no revenue = moderate traction\n- No users, still building = LOW traction\n- Plans and projections only = LOW traction\n\nYou must choose between LOW or HIGH."
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": {
+            "$starlark": "[{'type': 'text', 'text': 'Evaluate traction for this YC application:\\n\\nWHAT THEY DO: ' + map['what_company_does']}] + ([{'type': 'text', 'text': '\\n\\nPROGRESS: ' + map['how_far_along']}] if map.get('how_far_along') else []) + [{'type': 'text', 'text': '\\n\\nTRACTION - Users: ' + ('Yes' if map.get('are_people_using') else 'No') + ', Revenue: ' + ('Yes' if map.get('do_have_revenue') else 'No')}]"
+          }
+        }
+      ],
+      "responses": [
+        [
+          {
+            "type": "text",
+            "text": "LOW - No real users or revenue yet. Still in planning/building phase without market validation."
+          }
+        ],
+        [
+          {
+            "type": "text",
+            "text": "HIGH - Real traction with users and/or revenue. Evidence of completed build→ship→use cycle with quantitative progress."
+          }
+        ]
+      ],
+      "output": {
+        "$starlark": "(lambda scores: [s / sum(scores) if sum(scores) > 0 else 1.0 / len(scores) for s in scores])([o['scores'][1] for o in output])"
+      }
+    },
+    {
+      "type": "vector.completion",
+      "map": 0,
+      "messages": [
+        {
+          "role": "system",
+          "content": [
+            {
+              "type": "text",
+              "text": "You are an expert YC partner evaluating BIAS FOR ACTION. Assess whether founders default to doing vs. deliberating.\n\nConsider:\n- Past tense language ('We built, shipped, tested, learned')\n- Future tense language ('We plan to, will, intend to')\n- Empirical approach (learning through doing)\n- Evidence of experiments and iterations\n- Forward momentum vs. waiting\n\nKey signals:\n- 'After testing X, we learned Y' = HIGH action\n- 'We pivoted from X after discovering Y' = HIGH action\n- 'We ran an experiment and found...' = HIGH action\n- 'We believe/plan/will...' without evidence = LOW action\n- 'Once we raise funding/launch/hire...' = LOW action\n- Analysis paralysis indicators = LOW action\n\nYou must choose between LOW or HIGH."
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": {
+            "$starlark": "[{'type': 'text', 'text': 'Evaluate bias for action in this YC application:\\n\\nWHAT THEY DO: ' + map['what_company_does'] + '\\n\\nWHY THIS IDEA: ' + map['why_pick_idea']}] + ([{'type': 'text', 'text': '\\n\\nPROGRESS: ' + map['how_far_along']}] if map.get('how_far_along') else []) + ([{'type': 'text', 'text': '\\n\\nOTHER IDEAS: ' + map['other_ideas']}] if map.get('other_ideas') else [])"
+          }
+        }
+      ],
+      "responses": [
+        [
+          {
+            "type": "text",
+            "text": "LOW - Planning-oriented, future-tense heavy, theoretical approach. Waiting for conditions to be right before acting."
+          }
+        ],
+        [
+          {
+            "type": "text",
+            "text": "HIGH - Action-oriented, past-tense heavy, empirical approach. Evidence of doing, testing, and learning through action."
+          }
+        ]
+      ],
+      "output": {
+        "$starlark": "(lambda scores: [s / sum(scores) if sum(scores) > 0 else 1.0 / len(scores) for s in scores])([o['scores'][1] for o in output])"
+      }
+    },
+    {
+      "type": "vector.completion",
+      "map": 0,
+      "messages": [
+        {
+          "role": "system",
+          "content": [
+            {
+              "type": "text",
+              "text": "You are an expert YC partner evaluating USER-CENTRICITY. Assess whether founders are obsessed with users and their needs.\n\nConsider:\n- Evidence of talking to users (YC mantra: 'Talk to users')\n- User quotes or specific insights mentioned\n- User-driven vs. assumption-driven development\n- Making something people want (YC's core principle)\n- Incorporating user feedback into decisions\n\nKey signals:\n- Specific user quotes = HIGH user-centricity\n- 'After talking to 50 customers, we learned...' = HIGH\n- Evidence of feedback-driven pivots = HIGH\n- Building in isolation = LOW user-centricity\n- Technology-first thinking = LOW\n- Assumptions without validation = LOW\n\nYou must choose between LOW or HIGH."
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": {
+            "$starlark": "[{'type': 'text', 'text': 'Evaluate user-centricity in this YC application:\\n\\nWHY THIS IDEA: ' + map['why_pick_idea'] + '\\n\\nWHAT THEY DO: ' + map['what_company_does']}] + ([{'type': 'text', 'text': '\\n\\nPROGRESS: ' + map['how_far_along']}] if map.get('how_far_along') else [])"
+          }
+        }
+      ],
+      "responses": [
+        [
+          {
+            "type": "text",
+            "text": "LOW - Building based on assumptions without evident user conversations. Technology-first or founder-vision-first approach."
+          }
+        ],
+        [
+          {
+            "type": "text",
+            "text": "HIGH - User-obsessed, with evidence of continuous user conversations, feedback incorporation, and user-driven development."
+          }
+        ]
+      ],
+      "output": {
+        "$starlark": "(lambda scores: [s / sum(scores) if sum(scores) > 0 else 1.0 / len(scores) for s in scores])([o['scores'][1] for o in output])"
+      }
+    },
+    {
+      "type": "vector.completion",
+      "map": 0,
+      "messages": [
+        {
+          "role": "system",
+          "content": [
+            {
+              "type": "text",
+              "text": "You are an expert YC partner evaluating SCRAPPINESS AND HUSTLE. Assess whether founders embrace imperfect solutions and do things that don't scale.\n\nConsider:\n- Evidence of hack solutions (duct-tape approaches)\n- Willingness to do unscalable work (manual processes, hand-delivering products)\n- Pragmatism over perfectionism\n- Scrappy MVPs over polished products\n- 'Good enough' shipped vs. 'perfect' delayed\n\nKey signals:\n- Manually onboarding users = HIGH scrappiness\n- Hand-delivering first products = HIGH\n- Manual processes standing in for automation = HIGH\n- Waiting for perfect solution = LOW scrappiness\n- Seeking scalable solutions prematurely = LOW\n- Over-engineering before validation = LOW\n\nYou must choose between LOW or HIGH."
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": {
+            "$starlark": "[{'type': 'text', 'text': 'Evaluate scrappiness in this YC application:\\n\\nWHAT THEY DO: ' + map['what_company_does']}] + ([{'type': 'text', 'text': '\\n\\nPROGRESS: ' + map['how_far_along']}] if map.get('how_far_along') else [])"
+          }
+        }
+      ],
+      "responses": [
+        [
+          {
+            "type": "text",
+            "text": "LOW - Perfectionist approach, waiting for ideal solutions, seeking scale prematurely, avoiding unscalable work."
+          }
+        ],
+        [
+          {
+            "type": "text",
+            "text": "HIGH - Scrappy and pragmatic, doing things that don't scale, shipping imperfect solutions, hustling to learn."
+          }
+        ]
+      ],
+      "output": {
+        "$starlark": "(lambda scores: [s / sum(scores) if sum(scores) > 0 else 1.0 / len(scores) for s in scores])([o['scores'][1] for o in output])"
+      }
+    },
+    {
+      "type": "vector.completion",
+      "map": 0,
+      "messages": [
+        {
+          "role": "system",
+          "content": [
+            {
+              "type": "text",
+              "text": "You are an expert YC partner evaluating TEAM DYNAMICS AND COLLABORATION. Assess the founding team's collaborative capacity and community orientation.\n\nConsider:\n- Complementary skills across founders\n- Evidence of prior collaboration\n- Open-source contributions or community involvement\n- Collaborative vs. competitive orientation\n- Teachability and openness to feedback\n\nKey signals:\n- Long working history together = HIGH collaboration\n- Complementary technical/business skills = HIGH\n- Community contributions in backgrounds = HIGH\n- Solo founder with no team connections = potential concern\n- Stealth mode or NDA concerns = potential concern\n- Know-it-all attitude = LOW\n\nYou must choose between LOW or HIGH."
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": {
+            "$starlark": "[{'type': 'text', 'text': 'Evaluate team dynamics in this YC application:\\n\\nFOUNDERS:\\n' + '\\n'.join([f.get('name', 'Unknown') + ' (' + f.get('role', 'Founder') + '): ' + f.get('background', 'No background provided') for f in map['founders']])}] + ([{'type': 'text', 'text': '\\n\\nPREVIOUS ACCELERATOR: ' + map['prev_accelerator']}] if map.get('prev_accelerator') else [])"
+          }
+        }
+      ],
+      "responses": [
+        [
+          {
+            "type": "text",
+            "text": "LOW - Weak team dynamics, solo without community ties, competitive orientation, or limited evidence of collaborative capacity."
+          }
+        ],
+        [
+          {
+            "type": "text",
+            "text": "HIGH - Strong team dynamics, complementary skills, collaborative history, community involvement, and teachable attitude."
+          }
+        ]
+      ],
+      "output": {
+        "$starlark": "(lambda scores: [s / sum(scores) if sum(scores) > 0 else 1.0 / len(scores) for s in scores])([o['scores'][1] for o in output])"
+      }
+    },
+    {
+      "type": "vector.completion",
+      "map": 0,
+      "messages": [
+        {
+          "role": "system",
+          "content": [
+            {
+              "type": "text",
+              "text": "You are an expert YC partner evaluating FOUNDER VIDEO COMMUNICATION. Assess the founders' presentation capability and Demo Day readiness.\n\nConsider:\n- Clarity: Can they explain their company simply?\n- Energy: Do they project genuine enthusiasm?\n- Directness: Do they get to the point quickly?\n- Authenticity: Do they seem genuine vs. rehearsed?\n- Confidence: Conviction without arrogance?\n\nKey signals:\n- Clear, simple explanation = HIGH\n- High energy and passion = HIGH\n- Natural, authentic delivery = HIGH\n- Gets to the point quickly = HIGH\n- Rambling, unclear, jargon-heavy = LOW\n- Low energy, flat delivery = LOW\n- Over-rehearsed, scripted feeling = LOW\n\nYou must choose between LOW or HIGH."
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": {
+            "$starlark": "[{'type': 'text', 'text': 'Watch this founder video and evaluate communication quality:'}, map['founder_video']]"
+          }
+        }
+      ],
+      "responses": [
+        [
+          {
+            "type": "text",
+            "text": "LOW - Unclear communication, low energy, rambling, jargon-heavy, or artificial/scripted delivery. Would struggle on Demo Day."
+          }
+        ],
+        [
+          {
+            "type": "text",
+            "text": "HIGH - Clear, energetic, direct, and authentic communication. Compelling presence that would succeed on Demo Day."
+          }
+        ]
+      ],
+      "output": {
+        "$starlark": "(lambda scores: [s / sum(scores) if sum(scores) > 0 else 1.0 / len(scores) for s in scores])([o['scores'][1] for o in output])"
+      }
+    },
+    {
+      "type": "vector.completion",
+      "map": 0,
+      "messages": [
+        {
+          "role": "system",
+          "content": [
+            {
+              "type": "text",
+              "text": "You are an expert YC partner evaluating FOUNDER VIDEO MOMENTUM. Assess whether the founders project forward momentum and unstoppable drive.\n\nConsider:\n- Do they seem already in motion at high speed?\n- Would YC accelerate an existing trajectory?\n- Is there a sense of urgency and inevitability?\n- Do they project determination and grit?\n\nKey signals:\n- Already running at full speed = HIGH momentum\n- Sense of inevitability and determination = HIGH\n- Visible passion and drive = HIGH\n- Waiting for something (funding, launch, etc.) = LOW\n- Uncertain or tentative energy = LOW\n- Seeking permission or validation = LOW\n\nYou must choose between LOW or HIGH."
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": {
+            "$starlark": "[{'type': 'text', 'text': 'Watch this founder video and evaluate forward momentum:'}, map['founder_video']]"
+          }
+        }
+      ],
+      "responses": [
+        [
+          {
+            "type": "text",
+            "text": "LOW - Stalled, waiting, uncertain energy. Seems to need YC to start momentum rather than accelerate it."
+          }
+        ],
+        [
+          {
+            "type": "text",
+            "text": "HIGH - Unstoppable forward momentum. Already running at full speed with determination and drive."
+          }
+        ]
+      ],
+      "output": {
+        "$starlark": "(lambda scores: [s / sum(scores) if sum(scores) > 0 else 1.0 / len(scores) for s in scores])([o['scores'][1] for o in output])"
+      }
+    },
+    {
+      "type": "vector.completion",
+      "map": 0,
+      "messages": [
+        {
+          "role": "system",
+          "content": [
+            {
+              "type": "text",
+              "text": "You are an expert YC partner evaluating DEMO VIDEO PRODUCT REALITY. Assess whether the demo shows a real, working product vs. vaporware.\n\nConsider:\n- Is this a working product or mockups/slides?\n- Is there real data or placeholder content?\n- Are there real user interactions shown?\n- Evidence of a shipped, functional product?\n\nKey signals:\n- Working product with real data = HIGH reality\n- Real user interactions demonstrated = HIGH\n- Evidence of iteration and improvement = HIGH\n- Mockups or slide presentations = LOW reality\n- Placeholder/dummy data = LOW\n- No demo video provided = significant concern\n\nYou must choose between LOW or HIGH."
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": {
+            "$starlark": "[{'type': 'text', 'text': 'Evaluate this product demo video:'}] + ([map['demo_video']] if map.get('demo_video') else [{'type': 'text', 'text': '\\n\\nNO DEMO VIDEO PROVIDED - This is a significant concern for product reality assessment.'}])"
+          }
+        }
+      ],
+      "responses": [
+        [
+          {
+            "type": "text",
+            "text": "LOW - Vaporware indicators: mockups, slides, placeholder data, no demo video, or no evidence of working product."
+          }
+        ],
+        [
+          {
+            "type": "text",
+            "text": "HIGH - Real product with working functionality, real data, and evidence of a shipped, functional product."
+          }
+        ]
+      ],
+      "output": {
+        "$starlark": "(lambda scores: [s / sum(scores) if sum(scores) > 0 else 1.0 / len(scores) for s in scores])([o['scores'][1] for o in output])"
+      }
+    },
+    {
+      "type": "vector.completion",
+      "map": 0,
+      "messages": [
+        {
+          "role": "system",
+          "content": [
+            {
+              "type": "text",
+              "text": "You are an expert YC partner providing a HOLISTIC EXECUTION ASSESSMENT. Evaluate overall hustle, velocity, and execution capability.\n\nSynthesize signals from:\n- Speed to MVP and iteration velocity\n- Traction achievement (users, revenue)\n- Scrappiness and bias for action\n- Evidence of learning through doing\n\nKey questions:\n- Would they make the most of the next 3 months?\n- Are they already in motion at YC velocity?\n- Do they default to action over analysis?\n\nYou must choose between LOW or HIGH."
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": {
+            "$starlark": "[{'type': 'text', 'text': 'Holistic execution assessment for this YC application:\\n\\nWHAT THEY DO: ' + map['what_company_does'] + '\\n\\nWHY THIS IDEA: ' + map['why_pick_idea']}] + ([{'type': 'text', 'text': '\\n\\nPROGRESS: ' + map['how_far_along']}] if map.get('how_far_along') else []) + [{'type': 'text', 'text': '\\n\\nTRACTION - Users: ' + ('Yes' if map.get('are_people_using') else 'No') + ', Revenue: ' + ('Yes' if map.get('do_have_revenue') else 'No')}] + [{'type': 'text', 'text': '\\n\\nFOUNDER VIDEO:'}, map['founder_video']]"
+          }
+        }
+      ],
+      "responses": [
+        [
+          {
+            "type": "text",
+            "text": "LOW - Overall slow execution, planning-oriented, would not maximize the YC experience."
+          }
+        ],
+        [
+          {
+            "type": "text",
+            "text": "HIGH - Overall fast execution, action-oriented, would thrive in YC's intense 3-month program."
+          }
+        ]
+      ],
+      "output": {
+        "$starlark": "(lambda scores: [s / sum(scores) if sum(scores) > 0 else 1.0 / len(scores) for s in scores])([o['scores'][1] for o in output])"
+      }
+    },
+    {
+      "type": "vector.completion",
+      "map": 0,
+      "messages": [
+        {
+          "role": "system",
+          "content": [
+            {
+              "type": "text",
+              "text": "You are an expert YC partner providing a HOLISTIC COMMUNITY FIT ASSESSMENT. Evaluate whether founders would contribute to and benefit from YC's community.\n\nSynthesize signals from:\n- Team dynamics and collaboration history\n- Generosity and teaching orientation\n- Teachability and openness to feedback\n- Collaborative vs. competitive orientation\n\nKey questions:\n- Would other founders want them in their batch?\n- Would they help other founders generously?\n- Would they be receptive to partner feedback?\n\nYou must choose between LOW or HIGH."
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": {
+            "$starlark": "[{'type': 'text', 'text': 'Holistic community fit assessment:\\n\\nFOUNDERS:\\n' + '\\n'.join([f.get('name', 'Unknown') + ' (' + f.get('role', 'Founder') + '): ' + f.get('background', 'No background') for f in map['founders']])}] + ([{'type': 'text', 'text': '\\n\\nPREVIOUS ACCELERATOR: ' + map['prev_accelerator']}] if map.get('prev_accelerator') else []) + ([{'type': 'text', 'text': '\\n\\nREAPPLY PROGRESS: ' + map['same_idea_reapply']}] if map.get('same_idea_reapply') else []) + [{'type': 'text', 'text': '\\n\\nFOUNDER VIDEO:'}, map['founder_video']]"
+          }
+        }
+      ],
+      "responses": [
+        [
+          {
+            "type": "text",
+            "text": "LOW - Individualistic, competitive, or closed orientation. Would not contribute to or benefit from YC community."
+          }
+        ],
+        [
+          {
+            "type": "text",
+            "text": "HIGH - Collaborative, generous, and teachable. Would contribute to and thrive in YC's community-driven environment."
+          }
+        ]
+      ],
+      "output": {
+        "$starlark": "(lambda scores: [s / sum(scores) if sum(scores) > 0 else 1.0 / len(scores) for s in scores])([o['scores'][1] for o in output])"
+      }
+    },
+    {
+      "type": "vector.completion",
+      "map": 0,
+      "messages": [
+        {
+          "role": "system",
+          "content": [
+            {
+              "type": "text",
+              "text": "You are an expert YC partner providing the ULTIMATE YC CULTURE FIT ASSESSMENT. This is the final synthesis.\n\nIntegrate all dimensions:\n- Hustle and execution velocity\n- Bias for action\n- User-centricity and YC values\n- Team dynamics and community fit\n- Demo Day readiness\n- Forward momentum\n\nThe central question: 'Will they thrive in YC's intense, action-oriented, community-driven environment?'\n\nAsk yourself:\n- Would I want them in my batch?\n- Will they make the most of the YC opportunity?\n- Are they already the kind of founders YC produces?\n\nYou must choose between LOW or HIGH."
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": {
+            "$starlark": "[{'type': 'text', 'text': 'COMPLETE YC APPLICATION:\\n\\nFOUNDERS:\\n' + '\\n'.join([f.get('name', 'Unknown') + ' (' + f.get('role', 'Founder') + '): ' + f.get('background', 'No background') for f in map['founders']]) + '\\n\\nWHAT THEY DO: ' + map['what_company_does'] + '\\n\\nWHY THIS IDEA: ' + map['why_pick_idea']}] + ([{'type': 'text', 'text': '\\n\\nPROGRESS: ' + map['how_far_along']}] if map.get('how_far_along') else []) + ([{'type': 'text', 'text': '\\n\\nCOMPETITORS: ' + map['who_are_competitors']}] if map.get('who_are_competitors') else []) + ([{'type': 'text', 'text': '\\n\\nOTHER IDEAS: ' + map['other_ideas']}] if map.get('other_ideas') else []) + [{'type': 'text', 'text': '\\n\\nTRACTION - Users: ' + ('Yes' if map.get('are_people_using') else 'No') + ', Revenue: ' + ('Yes' if map.get('do_have_revenue') else 'No')}, {'type': 'text', 'text': '\\n\\nFOUNDER VIDEO:'}, map['founder_video']]"
+          }
+        }
+      ],
+      "responses": [
+        [
+          {
+            "type": "text",
+            "text": "LOW - Would struggle in YC's environment. Misaligned with YC culture on multiple dimensions."
+          }
+        ],
+        [
+          {
+            "type": "text",
+            "text": "HIGH - Would thrive in YC's intense, action-oriented, community-driven environment. Strong cultural fit."
+          }
+        ]
+      ],
+      "output": {
+        "$starlark": "(lambda scores: [s / sum(scores) if sum(scores) > 0 else 1.0 / len(scores) for s in scores])([o['scores'][1] for o in output])"
+      }
+    }
+  ],
+  "output_length": {
+    "$starlark": "len(input['items'])"
+  },
+  "input_split": {
+    "$starlark": "[{'items': [item]} for item in input['items']]"
+  },
+  "input_merge": {
+    "$starlark": "{'items': [sub['items'][0] for sub in input]}"
+  }
+}
